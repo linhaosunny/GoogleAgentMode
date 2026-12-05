@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# mobile-guard 关卡 CLI 包装脚本（受保护文件，Agent 不得修改）。
+# 用法：gate <detect|list|run|protect> ...
+exec python3 "$(dirname "$0")/gam_gate.py" "$@"

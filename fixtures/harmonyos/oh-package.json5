@@ -1,0 +1,9 @@
+{
+  "name": "gamfixture",
+  "version": "1.0.0",
+  "description": "mobile-guard HarmonyOS 夹具（静态关卡验证用）",
+  // 声明一个共享依赖，锁文件必须覆盖它
+  "dependencies": {
+    "@ohos/lottie": "^2.0.0"
+  }
+}

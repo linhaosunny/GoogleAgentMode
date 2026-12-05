@@ -1,0 +1,29 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|apply_patch",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"{{PYTHON}}\" \"{{HOOKS_DIR}}/scripts/pre_tool_use_guard.py\" --gate \"{{GATE}}\"",
+            "statusMessage": "gam:protect-gates",
+            "timeout": 10
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"{{PYTHON}}\" \"{{HOOKS_DIR}}/scripts/stop_gate.py\" --gate \"{{GATE}}\"",
+            "statusMessage": "gam:stop-gate",
+            "timeout": 180
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Edit|Write|ApplyPatch",
+        "hooks": [
+          {
+            "type": "process",
+            "command": "{{PYTHON}}",
+            "args": [
+              "${ZCODE_PLUGIN_ROOT}/hooks/scripts/pre_tool_use_guard.py",
+              "--gate",
+              "${ZCODE_PLUGIN_ROOT}/skills/mobile-guard/scripts/gate"
+            ],
+            "timeoutMs": 8000,
+            "statusMessage": "gam:protect-gates"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "process",
+            "command": "{{PYTHON}}",
+            "args": [
+              "${ZCODE_PLUGIN_ROOT}/hooks/scripts/stop_gate.py",
+              "--gate",
+              "${ZCODE_PLUGIN_ROOT}/skills/mobile-guard/scripts/gate"
+            ],
+            "timeoutMs": 180000,
+            "statusMessage": "gam:stop-gate"
+          }
+        ]
+      }
+    ]
+  }
+}

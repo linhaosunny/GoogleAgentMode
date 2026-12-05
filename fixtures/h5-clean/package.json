@@ -1,0 +1,11 @@
+{
+  "name": "h5-clean",
+  "version": "1.0.0",
+  "private": true,
+  "description": "mobile-guard H5 夹具（零依赖）",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}

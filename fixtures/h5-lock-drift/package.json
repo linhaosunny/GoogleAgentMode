@@ -1,0 +1,13 @@
+{
+  "name": "h5-lock-drift",
+  "version": "1.0.0",
+  "private": true,
+  "description": "mobile-guard H5 夹具：package.json 声明了依赖，lockfile 未同步（漂移）",
+  "scripts": {
+    "test": "node --test"
+  },
+  "dependencies": {
+    "is-odd": "^3.0.1"
+  },
+  "devDependencies": {}
+}

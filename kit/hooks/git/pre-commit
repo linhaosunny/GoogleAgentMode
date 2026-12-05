@@ -1,0 +1,45 @@
+#!/bin/sh
+# gam git hook —— pre-commit：提交前必须通过 mobile-guard 关卡（--level fast）。
+# 属于 Google 四层 Guard 的"真正的 git hooks 硬拦截"一层；默认不安装，
+# 由 scripts/install.sh --with-hooks 或人工复制到 .git/hooks/ 后启用。
+#
+# gate 定位顺序：
+#   1) 环境变量 GAM_GATE
+#   2) <仓库根>/.agents/skills/mobile-guard/scripts/gate
+#   3) <仓库根>/.zcode/skills/mobile-guard/scripts/gate
+#   4) $HOME/.agents/skills/mobile-guard/scripts/gate
+#   5) $HOME/.zcode/skills/mobile-guard/scripts/gate
+# 找不到 gate 直接失败（exit 1）：提交前必须能跑关卡。
+
+set -u
+
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)"
+if [ -z "$ROOT" ]; then
+  echo "[gam] pre-commit: 不在 git 仓库内，无法定位仓库根，拒绝提交。" >&2
+  exit 1
+fi
+
+GATE=""
+if [ -n "${GAM_GATE:-}" ] && [ -f "$GAM_GATE" ]; then
+  GATE="$GAM_GATE"
+else
+  for CANDIDATE in \
+    "$ROOT/.agents/skills/mobile-guard/scripts/gate" \
+    "$ROOT/.zcode/skills/mobile-guard/scripts/gate" \
+    "$HOME/.agents/skills/mobile-guard/scripts/gate" \
+    "$HOME/.zcode/skills/mobile-guard/scripts/gate"
+  do
+    if [ -f "$CANDIDATE" ]; then
+      GATE="$CANDIDATE"
+      break
+    fi
+  done
+fi
+
+if [ -z "$GATE" ]; then
+  echo "[gam] pre-commit: 未找到 mobile-guard 关卡（gate），拒绝提交。" >&2
+  echo "[gam] 请设置 GAM_GATE 指向 gate，或将 mobile-guard 技能安装到仓库根的 .agents/、.zcode/ 或 ~/.agents/、~/.zcode/ 后重试。" >&2
+  exit 1
+fi
+
+exec "$GATE" run --project "$ROOT" --level fast

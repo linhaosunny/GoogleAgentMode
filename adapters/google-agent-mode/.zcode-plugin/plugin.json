@@ -1,0 +1,12 @@
+{
+  "name": "google-agent-mode",
+  "version": "0.1.0",
+  "description": "Google 四层 Agent 架构（Learn/Guard/Review/Score）的移动端 harness：iOS / Android / HarmonyOS / H5 的上下文地图、确定性关卡、独立审查与评估。",
+  "author": {
+    "name": "leeshaxin"
+  },
+  "skills": "skills",
+  "commands": "commands",
+  "agents": "agents",
+  "hooks": "hooks/hooks.json"
+}

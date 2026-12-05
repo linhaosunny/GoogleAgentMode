@@ -1,0 +1,19 @@
+{
+  "module": {
+    "name": "entry",
+    "type": "entry",
+    "description": "mobile-guard HarmonyOS 夹具的 entry 模块",
+    "mainElement": "EntryAbility",
+    "deviceTypes": [
+      "phone",
+      "tablet"
+    ],
+    "abilities": [
+      {
+        "name": "EntryAbility",
+        "srcEntry": "./ets/entryability/EntryAbility.ets",
+        "exported": true
+      }
+    ],
+  },
+}

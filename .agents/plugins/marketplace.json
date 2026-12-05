@@ -1,0 +1,20 @@
+{
+  "name": "dev-google-agent-mode",
+  "interface": {
+    "displayName": "Google Agent Mode (Mobile)"
+  },
+  "plugins": [
+    {
+      "name": "google-agent-mode",
+      "source": {
+        "source": "local",
+        "path": "./adapters/google-agent-mode-codex"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}

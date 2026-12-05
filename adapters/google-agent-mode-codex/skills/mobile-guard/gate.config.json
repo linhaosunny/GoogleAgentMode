@@ -1,0 +1,88 @@
+{
+  "version": 1,
+  "description": "mobile-guard L2 确定性关卡配置（受保护文件，Agent 不得修改；改动须由人类评审后执行 gate protect init 重建清单）",
+  "levels": {
+    "fast": [
+      "protected-config-integrity",
+      "secrets-scan",
+      "lockfile-integrity",
+      "test-modification"
+    ],
+    "commit": [
+      "protected-config-integrity",
+      "secrets-scan",
+      "lockfile-integrity",
+      "test-modification",
+      "compile",
+      "lint"
+    ],
+    "push": [
+      "protected-config-integrity",
+      "secrets-scan",
+      "lockfile-integrity",
+      "test-modification",
+      "compile",
+      "lint",
+      "unit-test"
+    ]
+  },
+  "timeouts": {
+    "compile": 600,
+    "unit-test": 900,
+    "lint": 300,
+    "default": 120
+  },
+  "platforms": {
+    "ios": {
+      "compile": {
+        "cmd": "xcodebuild -scheme ${SCHEME} -destination 'generic/platform=iOS Simulator' -quiet build"
+      },
+      "unit-test": {
+        "cmd": "xcodebuild test -scheme ${SCHEME} -destination 'platform=iOS Simulator,name=${DEVICE}' -quiet"
+      },
+      "lint": {
+        "cmd": "swiftlint lint --strict"
+      }
+    },
+    "android": {
+      "compile": {
+        "cmd": "./gradlew assembleDebug --no-daemon"
+      },
+      "unit-test": {
+        "cmd": "./gradlew testDebugUnitTest --no-daemon"
+      },
+      "lint": {
+        "cmd": "./gradlew lintDebug --no-daemon"
+      }
+    },
+    "harmonyos": {
+      "module": "entry",
+      "compile": {
+        "cmd": "hvigorw assembleHap --mode module -p product=default --no-daemon"
+      },
+      "unit-test": {
+        "cmd": "hvigorw test -p module=${MODULE}@default --no-daemon"
+      },
+      "lint": {
+        "cmd": "codelinter ${PROJECT}"
+      }
+    },
+    "h5": {
+      "compile": {
+        "cmd": "npm run build"
+      },
+      "unit-test": {
+        "cmd": "node --test"
+      },
+      "unit-test-vitest": {
+        "cmd": "npx --no-install vitest run"
+      },
+      "unit-test-jest": {
+        "cmd": "npx --no-install jest"
+      },
+      "lint": {
+        "cmd": "npx --no-install eslint ."
+      }
+    }
+  }
+}
