@@ -2,6 +2,7 @@
   "name": "google-agent-mode",
   "version": "0.1.0",
   "description": "Google 四层 Agent 架构（Learn/Guard/Review/Score）的移动端 harness：iOS / Android / HarmonyOS / H5 的上下文地图、确定性关卡、独立审查与评估。",
+  "zcode_marketplace_icon_url": "https://raw.githubusercontent.com/linhaosunny/GoogleAgentMode/main/kit/assets/icon.png",
   "skills": ["mobile-harness", "mobile-context", "mobile-platforms", "mobile-guard", "mobile-review", "mobile-score"],
   "commands_dir": "kit/commands/mobile",
   "agents_zcode_dir": "kit/agents/zcode",

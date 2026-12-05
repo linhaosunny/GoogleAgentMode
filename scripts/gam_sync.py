@@ -195,7 +195,10 @@ def cmd_build(args):
             }
         ],
     }
-    if has_icon:
+    zcode_icon_url = manifest.get("zcode_marketplace_icon_url")
+    if zcode_icon_url:
+        marketplace["plugins"][0]["icon"] = zcode_icon_url
+    elif has_icon:
         marketplace["plugins"][0]["icon"] = "./%s/icon.png" % manifest["name"]
     mp_path = adapters / "marketplace.json"
     mp_path.write_text(json.dumps(marketplace, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
