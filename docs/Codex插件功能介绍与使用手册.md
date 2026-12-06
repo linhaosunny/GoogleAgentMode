@@ -1,6 +1,6 @@
 # Google Agent Mode（Mobile）Codex 插件功能介绍与使用手册
 
-适用版本为 v0.1.0，插件标识为 `google-agent-mode@dev-google-agent-mode`。可在 Codex 安装并用于本地移动开发试用。首次接入时，选一个已有构建基线、改动范围明确的任务，把目标平台、关卡结果和审查发现留给团队复核。[Codex 全流程验证报告](04-Codex插件全流程验证.md)
+插件标识为 `google-agent-mode@dev-google-agent-mode`。首次接入时，选一个已有构建基线、改动范围明确的任务，把目标平台、关卡结果和审查发现留给团队复核。 [接入指南](接入指南.md)
 
 ## 功能介绍
 
@@ -13,11 +13,11 @@ Google Agent Mode（Mobile）把移动开发任务拆成理解项目、验证改
 | `mobile-platforms` | 确认构建、测试或设备调试方式 | 对应平台的工程结构、工具链和操作参考 |
 | `mobile-guard` | 改动后、提交前或推送前 | 关卡的 `PASS`、`FAIL`、`SKIP` 和原始日志 |
 | `mobile-review` | 关键改动需要独立审查，或需要走查界面、拆分大 PR | 带文件与行号的审查发现、截图走查结果或 PR 拆分建议 |
-| `mobile-score` | 修改技能、关卡或项目上下文后，评估工作流表现 | 基于事件轨迹的断言结果，以及同一任务的基线与插件对比 |
+| `mobile-score` | 技能、项目指引或关卡变更后评估 Agent 执行 | 基于事件轨迹的评分、版本对比和诊断 |
 
-插件随包提供两条 Codex 钩子。`PreToolUse` 在匹配的工具调用前检查受保护的关卡文件。`Stop` 在会话轮次准备结束时，对该轮工作目录运行 `fast` 档，遇到失败可请求继续修复，达到重试上限后结束。工具匹配覆盖、沙箱权限和 CI 各自由宿主或工程控制。发布门禁应以项目 CI 的结果为准。[插件钩子清单](../adapters/google-agent-mode-codex/hooks/hooks.json) · [Codex 钩子文档](https://learn.chatgpt.com/docs/hooks)
+插件随包提供两条 Codex 钩子。`PreToolUse` 在匹配的工具调用前检查受保护的关卡文件。通用模式下，`Stop` 在会话轮次结束前运行 `fast` 档。项目 Git 根目录存在 `.gam/roles.json` 时，由对应角色显式运行关卡。工具匹配覆盖、沙箱权限和 CI 各自由宿主或工程控制。 [插件钩子清单](../adapters/google-agent-mode-codex/hooks/hooks.json) · [Codex 钩子文档](https://learn.chatgpt.com/docs/hooks)
 
-当前验证覆盖 Codex CLI 安装和卸载、六个技能的宿主发现、钩子信任，以及受控条件下两条钩子的触发。Flutter 样例实际编译出了 iOS 应用，`commit` 档因 SwiftLint 报错整体失败。真实模型驱动的完整任务、原生 `apply_patch` 和独立 Review 仍待验收。[Codex 全流程验证报告](04-Codex插件全流程验证.md)
+已有 Codex CLI 试用覆盖安装、卸载、技能发现和受控钩子触发。Multica 的角色验证覆盖 ZCode 与 Codex 会话间的 H5 报告交接及 Score 分工。此次角色验证范围为 CLI 与会话流程，宿主插件安装和移动端真机另行验收。 [角色模式与 Multica 接入](角色模式与Multica接入.md)
 
 ## 使用手册
 
@@ -35,7 +35,7 @@ Google Agent Mode（Mobile）把移动开发任务拆成理解项目、验证改
 ### 2. 安装插件并审阅钩子
 
 1. **桌面端**。在 Codex 中打开 `GoogleAgentMode` 源码目录作为工作区。在「插件」的「个人」页找到 **Google Agent Mode (Mobile)**，点击 `+` 安装。列表没有刷新时重启桌面应用，再打开这个工作区查看。该条目由项目的本地市场提供。[项目市场配置](../.agents/plugins/marketplace.json) · [本地插件安装说明](https://developers.openai.com/plugins/build/plugins#install-a-local-plugin-manually)
-2. **CLI**。使用带 `codex plugin add` 的版本。本项目在 `codex-cli 0.173.0-alpha.4.1` 上验证过下面的命令。把示例路径换成实际源码根目录，根目录下应有 `.agents/plugins/marketplace.json`。[CLI 市场说明](https://developers.openai.com/plugins/build/plugins#add-a-marketplace-from-the-cli) · [安装验证记录](04-Codex插件全流程验证.md)
+2. **CLI**。使用带 `codex plugin add` 的版本。本项目在 `codex-cli 0.173.0-alpha.4.1` 上验证过下面的命令。把示例路径换成实际源码根目录，根目录下应有 `.agents/plugins/marketplace.json`。 [CLI 市场说明](https://developers.openai.com/plugins/build/plugins#add-a-marketplace-from-the-cli)
 
    ```bash
    codex plugin marketplace add "/absolute/path/to/GoogleAgentMode"
@@ -48,12 +48,14 @@ Google Agent Mode（Mobile）把移动开发任务拆成理解项目、验证改
 
 在目标项目的 Codex 会话中选择插件的 `mobile-harness`，或使用下面的输入。将示例任务换成当前应用中可以复现的小改动。
 
+以下示例使用通用模式。团队按角色执行时，由项目配置映射身份，先校验 `learn` 和当前阶段动作，再通过 Multica Issue 交接证据。 [角色配置与交接示例](角色模式与Multica接入.md)
+
 > `$google-agent-mode:mobile-harness` 本次只做 iOS 设置页的空状态文案改动。先读取项目的 `AGENTS.md`，确认目标工程、构建方式和验收条件。完成后运行 `commit` 档，列出改动文件以及每个关卡的结果和证据路径。
 
 1. **Learn**。有 `AGENTS.md` 就先读现有约定。第一次接入时，让 `mobile-context` 生成缺失的项目地图及台账，并按实际项目补全入口、目标平台和验证命令。任务间可用 `PLAN.md` 恢复进度、用 `DECISIONS.md` 查已作决定、用 `BUGS.md` 查本次暂缓的问题。即使 `check` 显示齐全，也核对生成内容中的平台与待补充项。[上下文技能](../adapters/google-agent-mode-codex/skills/mobile-context/SKILL.md)
 2. **Guard**。改动后运行 `commit`。推送或合并前运行 `push`，并补跑项目中未被插件覆盖的测试。出现 `FAIL` 时先读原始日志，修复后重跑同一档位。同一关卡连续失败达到三次时，保留日志并报告当前卡点。
 3. **Review**。关键改动完成后，开一个新的只读 Codex 会话，选 `mobile-review` 的 `code` 模式。提供任务范围、Git diff、对应档位的关卡报告和目标平台。审查结果应给出文件与行号、影响场景和可复现证据。界面改动可选 `visual`，提供模拟器、真机或浏览器截图。大改动可选 `pr`，生成拆分建议。独立审查可通过新会话完成，具名子 Agent 属于可选配置。[审查技能与清单入口](../adapters/google-agent-mode-codex/skills/mobile-review/SKILL.md)
-4. **Score**。当团队要衡量技能、关卡或项目指引的效果时，从真实会话手工整理 JSONL 轨迹，再用 `mobile-score` 判分。普通业务改动可以做到 Guard 和 Review 就交付。评分检查指定事件是否满足断言，应用功能仍由项目测试和验收确认。[评分轨迹格式](../adapters/google-agent-mode-codex/skills/mobile-score/references/eval-design.md)
+4. **Score**。技能、关卡或项目指引变更后，从真实会话整理 JSONL 轨迹，用 `mobile-score` 比较改动前后的执行表现。在角色模式下，开发经理发起，测试经理独立评分和回报。 [评分轨迹格式](../adapters/google-agent-mode-codex/skills/mobile-score/references/eval-design.md)
 
 ### 4. 手动运行关卡并读结果
 
@@ -77,21 +79,22 @@ GAM_GATE="$GAM_PLUGIN_ROOT/skills/mobile-guard/scripts/gate"
 
 `PASS` 表示该关卡执行并通过，`FAIL` 表示执行失败，`SKIP` 表示跳过。`run` 退出 `0` 表示没有 `FAIL`，结果可能含有 `SKIP`。退出 `1` 时定位失败项，退出 `2` 时检查参数或脚本报错。缺少工具链、仓库或测试配置都可能产生 `SKIP`，交付时注明跳过的项目。项目自定义命令可由维护者写入目标目录的 `.gam/gate.override.json`，例如指定正确的 iOS 工作区及 scheme。[关卡说明](../adapters/google-agent-mode-codex/skills/mobile-guard/references/gates.md)
 
-每次运行都会更新目标目录下的 `.agent/gate/last-run.json`。后续的 `fast` 可能覆盖同目录上一次 `commit` 或 `push` 的结果。要交给 Review 时，先保留对应档位的报告快照并给出路径。对外共享日志前先脱敏，尤其是密钥扫描的原始输出。
+通用运行更新目标目录下的 `.agent/gate/last-run.json`。角色交接时使用 `--report PATH --task-id ID --commit FULL_SHA` 另存对应档位的报告，再由外部审查会话校验同一提交和全部必跑项。对外共享日志前先脱敏，尤其是密钥扫描的原始输出。 [角色交接协议](角色模式与Multica接入.md)
 
 ### 5. 评估技能和工作流
 
-要验证评分器，先跑 `selftest`。要测实际效果，按仓库中的轨迹规范整理真实会话 JSONL，再运行 `run`。对比时使用相同任务、项目基线和验收条件，分别产出未安装插件和已安装插件的报告。
+用 `selftest` 检查评分器。要测版本变更的效果，使用相同任务、平台、模型、运行时和评分套件，分别收集改动前版本与候选版本的 JSONL。两侧标记为 `baseline` 和 `kit`，记录 `meta.model` 与 `meta.revision`。
 
 ```bash
 GAM_EVAL="$GAM_PLUGIN_ROOT/skills/mobile-score/scripts/run_evals.py"
 
 python3 "$GAM_EVAL" selftest
-python3 "$GAM_EVAL" run --trajectory ./session.jsonl --json ./score.json
-python3 "$GAM_EVAL" compare ./baseline-score.json ./plugin-score.json --json ./comparison.json
+python3 "$GAM_EVAL" run --trajectory ./baseline.jsonl --json ./baseline-score.json
+python3 "$GAM_EVAL" run --trajectory ./candidate.jsonl --json ./candidate-score.json
+python3 "$GAM_EVAL" compare ./baseline-score.json ./candidate-score.json --revision --json ./comparison.json
 ```
 
-读报告时保留 `PASS`、`FAIL`、`SKIP`、完成状态和技能激活状态。内置样本用于校验评分器。项目对比以真实会话轨迹及其对应的证据为准。[评分设计与手工导出步骤](../adapters/google-agent-mode-codex/skills/mobile-score/references/eval-design.md)
+评分退出 1 时可保留生成的报告用于对比。测试经理核对完成状态与技能激活证据，在原 Issue 回报执行得分、tokens 和耗时。通用的启用效果对照可使用未启用套件的基线与原有 `compare` 命令。 [评分设计与手工导出步骤](../adapters/google-agent-mode-codex/skills/mobile-score/references/eval-design.md)
 
 ### 6. 排查和卸载
 
@@ -111,4 +114,4 @@ codex plugin remove google-agent-mode@dev-google-agent-mode
 codex plugin marketplace remove dev-google-agent-mode
 ```
 
-卸载后新开会话，确认插件技能和钩子不再加载。打开 `GoogleAgentMode` 源码工作区时，项目市场仍可展示带 `+` 的可安装条目。业务工程内的 `AGENTS.md`、`.agent/memory/` 和关卡报告由项目自行管理，按团队需要保留或归档。[本地市场的发现规则](https://developers.openai.com/plugins/build/plugins#how-local-marketplaces-work) · [卸载验证记录](04-Codex插件全流程验证.md#清理与恢复)
+卸载后新开会话，确认插件技能和钩子不再加载。打开 `GoogleAgentMode` 源码工作区时，项目市场仍可展示带 `+` 的可安装条目。业务工程内的 `AGENTS.md`、`.agent/memory/` 和关卡报告由项目自行管理，按团队需要保留或归档。[本地市场的发现规则](https://developers.openai.com/plugins/build/plugins#how-local-marketplaces-work)

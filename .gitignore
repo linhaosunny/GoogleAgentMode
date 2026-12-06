@@ -27,6 +27,7 @@
 !/docs/使用指南.md
 !/docs/接入指南.md
 !/docs/路线图.md
+!/docs/角色模式与Multica接入.md
 
 # 在允许的目录内也排除本机状态、凭据和构建输出。
 .DS_Store

@@ -163,6 +163,8 @@ gam_sync.py codex-agents  --kit ROOT --out DIR [--force]
 
 `--project` 隐含 `--scope project`。
 
+项目级安装提供技能和宿主配置入口。需要按 Multica 角色运行时，在目标项目的 Git 根目录登记 `.gam/roles.json`，再按角色分派任务。两套插件都从 `kit/` 生成，包含角色路由和 Score 版本对比。 [角色配置与对比流程](../docs/角色模式与Multica接入.md)
+
 ## 行为边界与已知限制
 
 - 项目级子Agent 目录 `<repo>/.zcode/agents/` 未经官方文档证实（用户级
@@ -171,9 +173,8 @@ gam_sync.py codex-agents  --kit ROOT --out DIR [--force]
 - 斜杠命令 `/mobile:<name>` 的实际可用性取决于 ZCode 对 `~/.agents/commands/` 的扫描；
   命令名 = 子目录 `mobile` + 文件名的冒号拼接（如 `init.md` → `/mobile:init`）。
 - 钩子默认不装；config 合并永远先备份，卸载不清备份。
-- Codex 插件装不了子Agent与提示词（只能带技能、钩子、MCP、App）：Codex 上 L3/L4 的独立审查仍要散装安装子Agent。
+- Codex 的具名审查者与语义裁判通过散装安装。Multica 可指派独立会话直接执行角色审查，确定性 Score 由随包脚本执行。
 - Codex 钩子需用户在 Codex 命令行 `/hooks` 里逐条信任后才运行（安装器不代做，也不用 bypass 参数）；
   PreToolUse 对 shell 调用拦截不完整（官方说明，unified_exec），钩子是护栏不是强制边界。
 - Codex 端真实会话行为（技能发现、钩子信任、插件安装、子Agent派生）未在本机实测。
 - `fixtures/` 只读：doctor 冒烟产生的临时 `.agent/` 会自动清理。
-- mobile-score 技能仍在并行施工时，build 会 WARN 并跳过，其余资源照常。

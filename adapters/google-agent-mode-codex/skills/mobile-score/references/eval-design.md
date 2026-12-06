@@ -30,7 +30,8 @@
 
 字段说明：
 - `meta.platform`：决定平台专属用例是否适用（`any` 用例恒适用；缺 meta 则平台用例 SKIP）。
-- `meta.variant`：`baseline`（不装套件）/ `kit`（装套件）。`variant=kit` 却无技能激活证据 → 休眠运行。
+- `meta.variant`：`baseline` 标记对照侧，可代表未启用套件或改动前版本。`kit` 标记启用套件的候选侧。候选无技能激活证据时标记休眠。
+- 版本对比时，`meta.model` 记录模型标识，`meta.revision` 记录可复现的版本标识，例如完整 Git SHA。测试经理用同一套件和模式生成两份报告，再用 `compare --revision` 检查匹配条件。
 - `meta_end`：tokens / latency / resolved，用于 compare 三维差值与 `completed` 审计标志；缺了则成本维度按 n/a 处理。
 - 裁判输出：随 `tool_result` 的 `output_tail`（或显式 `json` 字段）回传，runner 按 `judge_json` 检查类型解析。
 
@@ -45,7 +46,7 @@ runner 识别的派生事件（判分与审计共用）：
 
 - ZCode：会话结束后，从会话记录把每个工具调用按上述事件类型逐行誊为 JSONL。工具调用 → `tool_call`/`tool_result`；Read/Grep 类 → `file_read`；Edit/Write 类 → `file_write` 或带路径的 `tool_call`；子 Agent 委派 → `delegate`；最终交付声明 → `claim_done`。首行补 `meta`（如实标注 `variant`），末行从会话统计补 `meta_end`。
 - Codex：同样按事件类型映射誊写；`harness` 字段填 `codex`。Codex 的 shell 命令记录对应 `tool_call`(Bash)+`tool_result`。
-- 硬性要求：`variant` 必须如实标——baseline 会话标 `baseline`，别把装了套件的会话标成基线，否则 A/B 结论作废。
+- 按实际评估方案标注 `variant`。版本对比允许基线安装旧版套件，评估套件启用效果时使用未安装套件的基线。
 
 ## 四、facts 正负分解写法
 

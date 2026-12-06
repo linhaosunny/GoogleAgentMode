@@ -12,6 +12,7 @@ import shlex
 import shutil
 import signal
 import subprocess
+import tempfile
 import time
 from pathlib import Path, PurePosixPath
 
@@ -546,3 +547,173 @@ def test_modification_gate(project, cfg):
     return GateOutcome(STATUS_PASS,
                        reason="%d 个文件改动，不含测试文件" % len(changed),
                        duration_ms=duration_ms)
+
+
+# ---------------------------------------------------------------------------
+# 显式交接报告（gate run --report PATH --task-id ID --commit FULL_SHA）
+# ---------------------------------------------------------------------------
+
+FULL_SHA_RE = re.compile(r"^[0-9a-f]{40}(?:[0-9a-f]{24})?$")  # SHA-1 / SHA-256
+
+
+def run_git(root, args, timeout=30):
+    """在 root 下执行只读 git 查询；返回 (exit_code, stdout 去首尾空白)。
+
+    git 缺失/超时/无法执行 → (127|124, "")，由调用方按"无法判定"处理。
+    """
+    git = shutil.which("git")
+    if git is None:
+        return 127, ""
+    try:
+        proc = subprocess.run(
+            [git, "-C", str(root)] + list(args),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            timeout=max(1, int(timeout)), universal_newlines=True,
+            errors="replace")
+    except subprocess.TimeoutExpired:
+        return 124, ""
+    except OSError:
+        return 127, ""
+    return proc.returncode, (proc.stdout or "").strip()
+
+
+def git_workspace_root(project):
+    """--project 的 Git 根工作区（子目录 / worktree 均归一到根）。
+
+    非 git 仓库、裸仓库（无工作区）→ None。
+    """
+    code, out = run_git(project, ["rev-parse", "--show-toplevel"])
+    if code != 0 or not out:
+        return None
+    return Path(out)
+
+
+def git_head_full(root):
+    """完整 HEAD SHA（小写）；无法取得 → None。"""
+    code, out = run_git(root, ["rev-parse", "HEAD"])
+    if code != 0 or not out:
+        return None
+    return out.lower()
+
+
+def git_tracked_dirty(root):
+    """跟踪文件未提交改动（含暂存区；普通未跟踪文件不计）。
+
+    返回问题行列表（空列表 = 干净）；无法判定 → None。
+    """
+    code, out = run_git(root, ["status", "--porcelain", "--untracked-files=no"],
+                        timeout=60)
+    if code != 0:
+        return None
+    return [line for line in out.splitlines() if line.strip()]
+
+
+def _path_candidates(path):
+    """绝对路径 + 按 realpath 归一（穿透符号链接，如 /tmp → /private/tmp）。"""
+    seen = []
+    for value in (os.path.abspath(str(path)),
+                  os.path.join(os.path.realpath(os.path.dirname(str(path))),
+                               os.path.basename(str(path)))):
+        if value not in seen:
+            seen.append(value)
+    return [Path(p) for p in seen]
+
+
+def resolve_explicit_report_path(report_value, cwd=None):
+    """解析 --report：相对路径以当前命令工作目录为准（明确记录的选择）。"""
+    raw = Path(os.path.expanduser(str(report_value)))
+    base = cwd if cwd is not None else os.getcwd()
+    return Path(os.path.abspath(os.path.join(str(base), str(raw))))
+
+
+def check_explicit_report_path(resolved, git_root, reserved_paths):
+    """显式报告路径安全检查；违规 raise UsageError（CLI 退出码 2）。
+
+    - 显式报告与默认报告及重试状态使用独立路径；
+    - 不得写入 Git 元数据（路径含 .git 段或位于实际 git-dir 内）；
+    - 不得写 Git 已跟踪文件（报告须独立于仓库内容单独发布）。
+    """
+    candidates = _path_candidates(resolved)
+    reserved_names = {Path(path).name.casefold() for path in reserved_paths}
+    for cand in candidates:
+        if cand.name.casefold() in reserved_names:
+            raise UsageError("显式报告路径不得指向默认报告或重试状态: %s" % cand)
+        if ".git" in cand.parts:
+            raise UsageError("显式报告路径不得写入 Git 元数据: %s" % cand)
+
+    for flag in ("--absolute-git-dir", "--git-common-dir"):
+        code, git_dir = run_git(git_root, ["rev-parse", flag])
+        if code != 0 or not git_dir:
+            raise UsageError("无法确认 Git 元数据目录: %s" % git_root)
+        real_git_dir = (git_root / git_dir).resolve()
+        for cand in candidates:
+            try:
+                cand.relative_to(real_git_dir)
+            except ValueError:
+                continue
+            raise UsageError("显式报告路径位于 Git 元数据目录内: %s" % cand)
+
+    for cand in candidates:
+        try:
+            rel = cand.relative_to(git_root.resolve())
+        except ValueError:
+            continue
+        code, _ = run_git(git_root,
+                          ["ls-files", "--error-unmatch", "--", rel.as_posix()])
+        if code == 0:
+            raise UsageError("显式报告路径是 Git 已跟踪文件: %s" % cand)
+        if code != 1:
+            raise UsageError("无法确认报告路径是否已被 Git 跟踪: %s" % cand)
+
+
+def _fsync_dir(path):
+    try:
+        fd = os.open(str(path), os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def publish_report_exclusive(final_path, content_text):
+    """原子且排他地发布显式报告：同目录临时文件 + 硬链接。
+
+    - 目标已存在（含悬空符号链接）或并发冲突 → UsageError；
+    - 硬链接不可用 → UsageError（宁可拒绝发布，也不让半截文件在最终路径可见）；
+    - 成功后清理临时文件并返回最终路径。
+    """
+    final_path = Path(final_path)
+    parent = final_path.parent
+    try:
+        parent.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        raise UsageError("报告目录不可用: %s" % e)
+    if os.path.lexists(str(final_path)):
+        raise UsageError("报告路径已存在，拒绝覆盖: %s" % final_path)
+    tmp_path = None
+    try:
+        fd, tmp_name = tempfile.mkstemp(prefix=".gam-report-", suffix=".tmp",
+                                        dir=str(parent))
+        tmp_path = Path(tmp_name)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(content_text.encode("utf-8"))
+            handle.flush()
+            os.fsync(handle.fileno())
+        try:
+            os.link(str(tmp_path), str(final_path))
+        except FileExistsError:
+            raise UsageError("报告路径冲突（并发或已存在）: %s" % final_path)
+        except OSError as e:
+            raise UsageError("无法原子发布报告（硬链接失败: %s）" % e)
+        _fsync_dir(parent)
+    finally:
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
+    return final_path

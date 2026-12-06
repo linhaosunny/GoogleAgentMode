@@ -19,6 +19,8 @@ Google 四层 Guard 中两条硬规则的落地模板：
 
 ## 文件清单
 
+宿主 Stop 根据当前工作目录定位 Git 工作区。根目录配置了 `.gam/roles.json` 时，Stop 交还关卡执行给当前角色。通用工作区按原流程运行 `fast`，角色交接用独立报告保存 Task ID 与 Commit。 [角色模式说明](../../docs/角色模式与Multica接入.md)
+
 | 文件 | 作用 |
 | --- | --- |
 | `zcode.hooks.json` | 配置文件钩子片段模板。安装器替换占位符后，把 `hooks` 键合并进 `~/.zcode/cli/config.json`（用户级）或 `<repo>/.zcode/config.json`（工作区级）顶层。 |
@@ -26,7 +28,7 @@ Google 四层 Guard 中两条硬规则的落地模板：
 | `codex.hooks.json` | Codex 散装钩子模板：布局 `{"hooks":{"<事件>":[…]}}`（无 events 层与 enabled），`command` 是单个 shell 字符串，`timeout` 单位是秒。安装器替换占位符后合并进 `~/.codex/hooks.json`（用户级）或 `<repo>/.codex/hooks.json`（项目级）。 |
 | `codex.plugin-hooks.json` | Codex 插件 `hooks/hooks.json` 模板，路径用 `${PLUGIN_ROOT}`；由 `gam_sync.py build` 原样放进 `adapters/google-agent-mode-codex/hooks/hooks.json`。 |
 | `scripts/pre_tool_use_guard.py` | `PreToolUse` 守门：拦截对受保护路径的写入。 |
-| `scripts/stop_gate.py` | `Stop` 关卡：会话结束前跑 mobile-guard fast 级，未通过则要求继续。 |
+| `scripts/stop_gate.py` | 常规会话结束前运行 mobile-guard fast 档，失败时请求继续。角色工作区交由角色步骤运行。 |
 | `git/pre-commit` | 提交前硬拦截：`gate run --level fast`。 |
 | `git/pre-push` | 推送前硬拦截：`gate run --level push`。 |
 

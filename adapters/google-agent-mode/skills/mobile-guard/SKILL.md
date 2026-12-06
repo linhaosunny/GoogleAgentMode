@@ -27,6 +27,25 @@ L2 Guard 只做**确定性判定**：编译、固定输入测试、lint、依赖
 
 `--project` 缺省取 `$ZCODE_PROJECT_DIR`，否则当前目录。
 
+### 交接报告（角色 / 跨运行时交付用）
+
+```bash
+<本技能目录>/scripts/gate run --project <项目目录> --level push \
+    --report <报告路径> --task-id <任务ID> --commit <完整 HEAD SHA>
+```
+
+- `--report/--task-id/--commit` **三项必须齐全**：缺参数、路径冲突、SHA 与实际
+  检出 HEAD 不符、跟踪文件存在未提交改动 → 退出 2，不生成报告；
+- 报告携带 `task_id` 与 `commit` 身份（`version: 2`、
+  `kind: mobile-guard-handover`）；关卡真实 FAIL 也照常发布报告（保留失败结果）；
+- 相对 `--report` 路径以**当前命令工作目录**为准；报告单独原子发布（同目录
+  临时文件 + 硬链接），绝不覆盖已有文件，也不写默认 `last-run.json`；
+- 报告路径不得指向 `.git/`、Git 已跟踪文件或默认报告路径；
+- 关卡执行前后都校验 HEAD 一致且跟踪文件干净（普通未跟踪文件不计），
+  可选的 `.gam/gate.override.json` 须是提交中的常规文件。交接 JSON 只保留机器可读结果，
+  命令、原因和输出留在本地诊断流程。
+  详细契约见 `references/gates.md`。
+
 ## 档位（fast ⊂ commit ⊂ push，`full` 是 `push` 的别名）
 
 | 档位 | 包含关卡 | 耗时预期 | 何时跑 |
@@ -65,6 +84,11 @@ lockfile-integrity、secrets-scan）按 `gate.config.json` 的 cmd 执行；工�
 钩子（commit/push 前自动跑关卡）**默认关闭**，手动运行 `gate run` 是主用法；
 钩子脚本安装后位于 `gam-hooks/scripts/`，说明见其目录内 README；源码仓库内为
 `kit/hooks/README.md`。
+
+Stop 钩子（`kit/hooks/scripts/stop_gate.py`）在**项目根存在 `.gam/roles.json`**
+（角色模式）时不再代跑关卡——请按角色阶段显式调用 `gate run` 生成交接报告；
+hook cwd 在项目子目录或 Git worktree 时同样按项目根判断。未配置角色的通用
+工作流保持原 Stop 行为（fast 档代跑 + 连续失败上限）。
 
 ## 详细关卡说明
 

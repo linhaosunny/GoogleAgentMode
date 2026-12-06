@@ -23,10 +23,12 @@ import json
 import os
 import subprocess
 import sys
+from pathlib import Path
 
 GATE_TIMEOUT_S = 120
 FAIL_LIMIT = 3
 STATE_FILE = os.path.join(".agent", "gate", "stop-hook.state.json")
+ROLES_CONFIG_RELPATH = os.path.join(".gam", "roles.json")
 
 
 def warn(message):
@@ -69,6 +71,21 @@ def save_failures(state_path, count):
         os.replace(tmp_path, state_path)
     except Exception as exc:
         warn("stop_gate: 状态文件写入失败（%s），继续。" % exc)
+
+
+def roles_config_adopted(cwd):
+    """Use the worktree root when it has a Git marker; otherwise use cwd."""
+    current = Path(cwd).resolve()
+    root = next((ancestor for ancestor in (current, *current.parents)
+                 if (ancestor / ".git").exists()), current)
+    try:
+        (root / ROLES_CONFIG_RELPATH).lstat()
+    except FileNotFoundError:
+        return False
+    except OSError:
+        # Let the role planner diagnose an inaccessible configuration.
+        return True
+    return True
 
 
 def run():
@@ -117,6 +134,12 @@ def run():
             or os.environ.get("CLAUDE_PROJECT_DIR")
             or os.getcwd()
         )
+
+    if roles_config_adopted(cwd):
+        warn("stop_gate: 检测到 .gam/roles.json（角色模式），Stop 不代跑关卡；"
+             "请按角色阶段显式调用 gate run 生成交接报告。"
+             "（roles.json 的校验由角色入口 CLI 负责）")
+        return 0
 
     state_path = os.path.join(cwd, STATE_FILE)
     failures = load_failures(state_path)

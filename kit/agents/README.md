@@ -2,6 +2,8 @@
 
 Google 四层 Agent 架构的 L3 Review 资产：**生成与评判拆开**，审查由全新无偏上下文的独立 Agent 执行。配套技能见 `kit/skills/mobile-review/`。
 
+Multica 的角色分工由项目中的角色映射和 Issue 指派决定。开发经理发起 Score，测试经理运行确定性评分并解释对比结果。`mobile-judge` 用于需要语义判定的 facts。 [角色分工](../skills/mobile-harness/references/roles.md)
+
 ## 文件一览
 
 | 文件 | 用途 |
@@ -38,7 +40,7 @@ Codex 的自定义子Agent是 TOML 文件（官方口径，2026-12-04 核实）�
 | `mobile-judge.toml` | `zcode/mobile-judge.md` |
 
 - 派生方式：主 Agent 用 `spawn_agent` 点名 agent 类型。Codex 只在明确要求时才派生子Agent，所以技能与 AGENTS 片段里都写明要显式派生。
-- 插件包装不了子Agent（Codex 插件只能带技能、钩子、MCP、App）：插件形态下 L3 / L4 的独立审查仍要靠散装的 `--harness codex`，或用下面的退路。
+- 使用具名子 Agent 时，另装 `--harness codex` 的角色定义。角色模式可由单独的 Multica 会话接手独立审查。
 - 退路（未安装自定义 agent 时）：优先委托 Codex 内置的 `review-agent` 技能并附上平台 checklist（mobile-review 技能目录下的 `references/checklists/`）；或新开会话，把 `kit/skills/mobile-review/references/prompts/reviewer.md`（或 `visual-qa.md`）整段内联为系统提示，必传输入见 `kit/skills/mobile-review/SKILL.md`（任务描述、diff 范围、`.agent/gate/last-run.json`、checklist 路径）。
 
 ## 约束回顾

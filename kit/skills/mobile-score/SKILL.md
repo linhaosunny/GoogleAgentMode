@@ -9,10 +9,17 @@ description: 移动端 L4 评估层：对 iOS / Android / HarmonyOS / H5 会话�
 
 ## 何时跑
 
-- 改了任何 `mobile-*` 技能、`AGENTS.md` 模板或 `mobile-guard` 关卡配置之后：回归一次 P0 套件。
+- 技能、项目指引（如 `AGENTS.md` 或其模板）或关卡变更后，用 P0 套件比较改动前后的 Agent 执行。
 - 怀疑"技能没用 / 技能在拖累"：跑 A/B 对比，按五类诊断定位。
 - 接入新 harness（zcode / codex / other）之后：验证轨迹采集与套件兼容。
 - 不在普通开发任务中跑——它是离线评估工具，别让被评会话自己调用。
+
+## 角色模式下的版本对比
+
+1. **开发经理**校验 `score/request-score`，在 Multica Issue 或子任务指定基线版本和候选版本、变更假设、评估任务与 P0 套件，指派测试经理。
+2. **测试经理**校验 `score/run-skill-eval`，收集同一任务、平台、模型、运行时和输入条件下的两次独立执行轨迹。改动前标为 `baseline`，候选标为 `kit`，两侧均记录 `meta.model` 和 `meta.revision`。用同一个评分器、套件和模式分别运行 `run --json`。`run` 退出 1 时，保留已产出的报告参与比较。
+3. 用 `compare BASELINE.json CANDIDATE.json --revision --json score-comparison.json` 验证并比较。测试经理通过 `score/judge-eval-results` 回报执行得分差、tokens、耗时、五类诊断和证据链接。两侧条件不一致、轨迹不完整或候选缺少技能激活证据时，记录证据不足并重测。缺少成本数据时只报告已知维度。
+4. **开发经理**通过 `score/record-improvements` 记录处置和后续事项。
 
 ## 三步用法
 
@@ -35,8 +42,7 @@ python3 <本技能目录>/scripts/run_evals.py run --trajectory <traj.jsonl> \
 
 ### 3. A/B 对比
 
-同一任务清单跑两个会话：不装套件的基线会话 vs 装套件会话（`variant` 如实标注），各导出轨迹 →
-各自 `run --json` 得报告 → 对比：
+在同一任务上运行基线和候选会话，导出并独立评分后对比。评估启用套件的效果时，以未启用套件的会话作为基线。评估版本变更时，以改动前版本作为基线，按上面的版本对比流程运行。
 
 ```bash
 python3 <本技能目录>/scripts/run_evals.py compare BASELINE.json KIT.json [--json /tmp/cmp.json]

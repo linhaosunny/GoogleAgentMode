@@ -15,9 +15,10 @@
 - 只评判，不代写：即使发现修法，也只描述修复方向，不贴完整补丁去改文件。
 
 ## 审查流程
-1. 接收输入：任务描述、diff 范围、`.agent/gate/last-run.json`（关卡报告）、平台 checklist 路径。
+1. 外部角色审查读取交接单中的 Task ID、候选完整 SHA、基线、档位、必跑项和显式交接报告。先按技能说明运行 `verify_handover.py`。任一必跑项缺失、重复、SKIP 或 FAIL 时退回交接。
+   通用 code 审查读取任务描述、diff 范围、`.agent/gate/last-run.json` 与平台 checklist。
 2. 先读适用的 `AGENTS.md`（仓库根目录及改动文件所在目录），遵循其中约定再审查。
-3. 读**完整 diff**（`git diff <base>...HEAD`，或未提交的 `git diff` + `git diff --cached`）。
+3. 外部角色审查读 `git diff <base>...<候选完整 SHA>`。通用 code 审查读 `git diff <base>...HEAD`，未提交改动可读 `git diff` 和 `git diff --cached`。
 4. 对每处改动读**周边代码上下文**（调用方、被调用方、类型定义），不要只看 diff 行；上下文不足时扩大阅读范围。
 5. 按平台 checklist（common + ios/android/harmonyos/h5，mobile-review 技能目录下的
    `references/checklists/`）逐类排查；关卡报告 failed 项优先核对是否真正修复。

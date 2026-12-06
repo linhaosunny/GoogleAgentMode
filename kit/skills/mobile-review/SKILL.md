@@ -12,6 +12,23 @@ description: 对 iOS / Android / HarmonyOS / H5 移动端改动执行 L3 审查�
 | code | 改动已完成，需要独立代码评审（默认） |
 | visual | 需要在模拟器/真机/浏览器上截图走查 UI |
 | pr | 改动行数/文件数过大，先问"该不该这么大、能否拆" |
+| external-role | 受管理/角色模式下，Multica 外部审查角色接手独立审查 |
+
+## 模式四：external-role · 外部独立角色审查入口
+
+适用：角色模式（`gam_role.py` 判定为 role）下 development-review 阶段的审查由**另一个 Agent/会话**（如 Multica 上独立指派的审查角色，宿主可以是 ZCode 或 Codex）从独立上下文接手执行。
+
+- **先路由再审查**：接手的会话第一步用 `python3 <mobile-harness 技能目录>/scripts/gam_role.py --project <仓库> --phase development-review --action dispatch-independent-review` 判定动作与输入要求；无角色配置时按通用 code 模式执行，不新增前提。
+- **不再递归创建子 Agent**：外部审查角色本身就是"全新无偏上下文"的审查者，接手后直接以本会话执行审查——内联 `references/prompts/reviewer.md` 与对应平台 checklist 即可，**不得**再派生子 Agent/再开一层委派。
+- **先验交接报告**：从交接单取得 Task ID、固定 Commit、基线、档位、必跑项和报告文件。运行以下命令，返回非零即退回交接；逐项要求唯一的 PASS。
+
+  ```bash
+  python3 <mobile-review 技能目录>/scripts/verify_handover.py --project <检出目录> \
+      --report <收到的报告文件> --task-id <任务 ID> --commit <完整 SHA> \
+      --level <交接档位> --require <交接单的完整必跑关卡列表>
+  ```
+
+- 审查固定提交的 diff，读取 `references/prompts/reviewer.md` 的外部角色流程。
 
 ## 模式一：code · 独立代码审查
 

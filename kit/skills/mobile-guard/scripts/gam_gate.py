@@ -6,15 +6,27 @@
   gate list   [--project DIR]
   gate run    [--project DIR] [--level fast|commit|push|full]
               [--only N1,N2] [--json]
+  gate run    --project DIR --report PATH --task-id ID --commit FULL_SHA
+              [--level ...] [--only ...] [--json]   # 显式交接报告
   gate protect check --path PATH
   gate protect init
 
 退出码（run）：0=无 FAIL（SKIP 允许）；1=≥1 FAIL；2=用法/内部错误。
+
+显式交接报告（--report/--task-id/--commit 三项必须齐全）：
+  - 报告单独原子发布（同目录临时文件 + 硬链接，排他不覆盖）；
+  - 绑定 --project 的 Git 根工作区：--commit 须等于完整 HEAD SHA，
+    执行前后 HEAD 一致且跟踪文件无未提交改动；
+  - 不写默认报告 <项目>/.agent/gate/last-run.json，也不更新失败计数；
+  - 相对 --report 路径以当前命令工作目录为准；
+  - 关卡真实 FAIL 也照常发布报告（保留失败结果）；用法/绑定校验失败
+    （含路径冲突、错误 SHA、缺参数）不发布并退出 2。
 """
 
 import argparse
 import json
 import os
+import subprocess
 import sys
 import time
 import traceback
@@ -75,6 +87,7 @@ ALL_GATE_ORDER = [
 RETRY_LIMIT = 3
 STREAK_FILE = ".agent/gate/fail-streak.json"
 REPORT_FILE = ".agent/gate/last-run.json"
+OVERRIDE_FILE = ".gam/gate.override.json"
 
 
 class InternalError(Exception):
@@ -111,15 +124,23 @@ def load_cfg():
     return cfg
 
 
-def apply_override(cfg, project):
+def apply_override(cfg, project, handover=None):
     """项目根 .gam/gate.override.json 只允许覆盖平台关卡 cmd 等参数。
 
     不得关闭 secrets-scan 与 protected-config-integrity。
     """
-    override_path = project / ".gam" / "gate.override.json"
-    if not override_path.is_file():
-        return cfg
-    override = common.load_json(override_path)
+    override_path = project / OVERRIDE_FILE
+    if handover is not None:
+        content = handover["override"]
+        if content is None:
+            return cfg
+        override = json.loads(content.decode("utf-8"))
+    else:
+        if not override_path.is_file():
+            return cfg
+        override = common.load_json(override_path)
+    if not isinstance(override, dict):
+        raise common.UsageError("关卡覆盖文件必须包含 JSON 对象")
     if "levels" in override:
         raise common.UsageError(
             ".gam/gate.override.json 不允许覆盖 levels（不得关闭 secrets-scan 与 protected-config-integrity）")
@@ -219,6 +240,112 @@ def cmd_list(args):
 # run
 # ---------------------------------------------------------------------------
 
+def committed_override(project, git_root, commit):
+    """Verify and return the committed override bytes used by a handover run."""
+    project_root = project.resolve()
+    override = project_root / OVERRIDE_FILE
+    relative = override.relative_to(git_root.resolve()).as_posix()
+    code, entry = common.run_git(
+        git_root, ["--literal-pathspecs", "ls-tree", commit, "--", relative]
+    )
+    if code:
+        raise common.UsageError("无法读取候选提交的关卡覆盖：%s" % override)
+    if not entry and not os.path.lexists(str(override)):
+        return None
+    fields = entry.split("\t", 1)[0].split()
+    if len(fields) != 3 or fields[0] not in ("100644", "100755"):
+        raise common.UsageError("交接报告要求提交关卡覆盖文件：%s" % override)
+    if not override.is_file() or override.resolve() != override:
+        raise common.UsageError("交接工作区的关卡覆盖必须是常规文件：%s" % override)
+    committed = subprocess.run(
+        ["git", "-C", str(git_root), "cat-file", "blob", fields[2]],
+        capture_output=True, timeout=30, check=True,
+    ).stdout
+    if override.read_bytes() != committed:
+        raise common.UsageError("工作区关卡覆盖与候选提交内容不一致：%s" % override)
+    return committed
+
+
+def parse_explicit_args(args, project):
+    """解析 --report/--task-id/--commit 三元组；未提供任一项 → None。
+
+    提供了但三项不齐、格式错误、或工作区绑定校验失败 → UsageError（退出 2）。
+    """
+    values = {"report": args.report, "task-id": args.task_id,
+              "commit": args.commit}
+    present = [k for k, v in values.items() if v is not None]
+    if not present:
+        return None
+    missing = [k for k in ("report", "task-id", "commit") if k not in present]
+    if missing:
+        raise common.UsageError(
+            "--report/--task-id/--commit 必须三项齐全才能生成显式交接报告"
+            "（缺少: %s）" % ", ".join(missing))
+    task_id = str(args.task_id).strip()
+    if not task_id:
+        raise common.UsageError("--task-id 不能为空")
+    if not str(args.report).strip():
+        raise common.UsageError("--report 不能为空")
+    commit = str(args.commit).strip().lower()
+    if not common.FULL_SHA_RE.match(commit):
+        raise common.UsageError(
+            "--commit 必须是完整 Git SHA（40/64 位十六进制）: %r" % args.commit)
+
+    git_root = common.git_workspace_root(project)
+    if git_root is None:
+        raise common.UsageError(
+            "显式报告只绑定 --project 的 Git 根工作区（当前不是可用的"
+            " Git 工作区）: %s" % project)
+    head = common.git_head_full(git_root)
+    if head is None:
+        raise common.UsageError("无法读取 Git HEAD: %s" % git_root)
+    if head != commit:
+        raise common.UsageError(
+            "--commit 与实际检出 HEAD 不符（期望 %s，实际 %s），"
+            "拒绝作为交付证据" % (commit, head))
+    dirty = common.git_tracked_dirty(git_root)
+    if dirty is None:
+        raise common.UsageError("无法确认跟踪文件状态: %s" % git_root)
+    if dirty:
+        raise common.UsageError(
+            "跟踪文件存在未提交改动（%d 项，如 %s）；先提交或恢复后再生成"
+            "显式报告" % (len(dirty), dirty[0]))
+
+    override = committed_override(project, git_root, head)
+    report_path = common.resolve_explicit_report_path(args.report)
+    reserved_outputs = (REPORT_FILE, STREAK_FILE, ".agent/gate/stop-hook.state.json",
+                        ".agent/gate/stop-hook.state.json.tmp")
+    common.check_explicit_report_path(
+        report_path, git_root, reserved_outputs)
+    if os.path.lexists(str(report_path)):
+        raise common.UsageError("报告路径已存在，拒绝覆盖: %s" % report_path)
+    return {
+        "task_id": task_id,
+        "commit": head,
+        "report_path": report_path,
+        "git_root": git_root,
+        "override": override,
+    }
+
+
+def verify_explicit_workspace(request, project):
+    """关卡执行后的复核：HEAD 未变、跟踪文件仍无未提交改动。"""
+    override = committed_override(project, request["git_root"], request["commit"])
+    if override != request["override"]:
+        raise common.UsageError("关卡执行期间覆盖配置发生变化")
+    head_after = common.git_head_full(request["git_root"])
+    if head_after is None or head_after != request["commit"]:
+        raise common.UsageError(
+            "关卡执行期间 HEAD 发生变化（%s → %s），拒绝发布交接报告"
+            % (request["commit"], head_after))
+    dirty = common.git_tracked_dirty(request["git_root"])
+    if dirty is None:
+        raise common.UsageError("无法复核跟踪文件状态: %s" % request["git_root"])
+    if dirty:
+        raise common.UsageError(
+            "关卡执行后跟踪文件出现未提交改动（%d 项，如 %s），"
+            "拒绝发布交接报告" % (len(dirty), dirty[0]))
+
 def execute_gate(gate_id, platform, module, project, cfg):
     """执行单个关卡；返回 (GateOutcome, internal_error)。"""
     try:
@@ -270,7 +397,8 @@ def cmd_run(args):
     level = (args.level or "fast").lower()
     if level not in VALID_LEVELS:
         raise common.UsageError("非法级别 %r（可选: fast|commit|push|full）" % args.level)
-    cfg = apply_override(cfg, project)
+    explicit = parse_explicit_args(args, project)
+    cfg = apply_override(cfg, project, explicit)
     platform, signals = detect_platform(project)
     module = PLATFORM_MODULES.get(platform)
     order = resolve_gate_order(cfg, level, args.only)
@@ -312,26 +440,58 @@ def cmd_run(args):
     }
     exit_code = 2 if internal_error else (1 if summary["fail"] else 0)
 
-    warned = update_streaks(project, results)
-    report_path = project / REPORT_FILE
-    report = {
-        "version": 1,
-        "tool": "mobile-guard",
-        "generated_at": datetime.now(timezone.utc).isoformat(),
-        "project": str(project),
-        "platform": platform,
-        "signals": signals,
-        "level": level,
-        "gates": results,
-        "summary": summary,
-        "retry_limit": RETRY_LIMIT,
-        "retry_warnings": [{"gate": g, "streak": n} for (g, n) in warned],
-        "exit_code": exit_code,
-    }
-    report_path.parent.mkdir(parents=True, exist_ok=True)
-    report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
-                           encoding="utf-8")
-    report["report_path"] = str(report_path)
+    if explicit:
+        # 显式交接报告：复核工作区后单独原子发布；不写默认 last-run.json，
+        # 也不更新失败计数（重试计数属于通用工作流，交接运行只产证据）。
+        verify_explicit_workspace(explicit, project)
+        report = {
+            "version": 2,
+            "kind": "mobile-guard-handover",
+            "tool": "mobile-guard",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "project": str(project),
+            "git_root": str(explicit["git_root"]),
+            "platform": platform,
+            "signals": signals,
+            "level": level,
+            "task_id": explicit["task_id"],
+            "commit": explicit["commit"],
+            "workspace_verification": {
+                "commit_matches_head": True,
+                "tracked_clean_before": True,
+                "tracked_clean_after": True,
+            },
+            "gates": [{key: gate[key] for key in ("id", "tier", "status", "exit_code", "duration_ms")}
+                      for gate in results],
+            "diagnostics": "omitted",
+            "summary": summary,
+            "exit_code": exit_code,
+        }
+        report_path = common.publish_report_exclusive(
+            explicit["report_path"],
+            json.dumps(report, ensure_ascii=False, indent=2) + "\n")
+        report["report_path"] = str(report_path)
+    else:
+        warned = update_streaks(project, results)
+        report_path = project / REPORT_FILE
+        report = {
+            "version": 1,
+            "tool": "mobile-guard",
+            "generated_at": datetime.now(timezone.utc).isoformat(),
+            "project": str(project),
+            "platform": platform,
+            "signals": signals,
+            "level": level,
+            "gates": results,
+            "summary": summary,
+            "retry_limit": RETRY_LIMIT,
+            "retry_warnings": [{"gate": g, "streak": n} for (g, n) in warned],
+            "exit_code": exit_code,
+        }
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
+                               encoding="utf-8")
+        report["report_path"] = str(report_path)
 
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2))
@@ -343,17 +503,20 @@ def cmd_run(args):
 def print_human_run(report, report_path):
     print("== mobile-guard run ==")
     print("项目: %s" % report["project"])
+    if report.get("kind") == "mobile-guard-handover":
+        print("交接: task_id=%s commit=%s" % (report.get("task_id"),
+                                              report.get("commit")))
     print("平台: %s  级别: %s" % (report["platform"], report["level"]))
     print("-" * 72)
     for g in report["gates"]:
         line = "[%s] %s (%s) %sms" % (g["status"], g["id"], g["tier"],
                                       g["duration_ms"])
-        if g["reason"]:
+        if g.get("reason"):
             line += "  %s" % g["reason"]
         print(line)
-        if g["cmd"]:
+        if g.get("cmd"):
             print("       cmd: %s" % g["cmd"])
-        if g["status"] == common.STATUS_FAIL and g["log_tail"]:
+        if g["status"] == common.STATUS_FAIL and g.get("log_tail"):
             print("       ---- 原始日志（末尾 %d 行）----" % common.LOG_TAIL_LINES)
             for log_line in g["log_tail"].splitlines()[-common.LOG_TAIL_LINES:]:
                 print("       | " + log_line)
@@ -437,6 +600,13 @@ def build_parser():
                        help="fast|commit|push|full（full 为 push 别名）")
     p_run.add_argument("--only", default=None,
                        help="只跑指定关卡，逗号分隔，如 secrets-scan,lint")
+    p_run.add_argument("--report", default=None,
+                       help="显式交接报告路径（须与 --task-id/--commit 三项齐全；"
+                            "相对路径以当前命令工作目录为准；原子排他发布）")
+    p_run.add_argument("--task-id", default=None,
+                       help="交接任务 ID（如 Multica Issue ID，写入报告身份）")
+    p_run.add_argument("--commit", default=None,
+                       help="完整 Git HEAD SHA（40/64 位十六进制），须与检出一致")
     p_run.add_argument("--json", action="store_true")
     p_run.set_defaults(func=cmd_run)
 

@@ -79,6 +79,8 @@
 
 ### L4 Score（评分：评估 harness 本身）
 
+GoogleAgentMode 的实现支持用真实轨迹比较改动前版本和候选版本。Multica 项目由开发经理发起评估，测试经理运行评分并回报结论。 [本仓库架构规格](ARCHITECTURE.md) · [角色接入与命令](docs/角色模式与Multica接入.md)
+
 | 视频方法 | 处理的情况 | 对应仓库模块 | 使用的机制 | 对应度 |
 |---|---|---|---|---|
 | 评估工具使用（选工具/参数/顺序，模拟工具） | 像对 Agent 动作做单元测试 | `agents/inspect-agent-skills-eval/`（`skills-eval.py`、`questions.json`）、`agents/mcp-v2-gke/bench/`（7 类任务 × 3 次，30 次调用/10 分钟/3M token 上限）、`agents/local-mcp-demo-plugin`（Eager/Lazy 4 路对照） | 模拟工具+样本数据、固定调用预算、对照实验 | 直接 |

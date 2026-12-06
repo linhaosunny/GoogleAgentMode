@@ -21,6 +21,7 @@ run_evals.py — mobile-score L4 评估 runner（仅 Python 标准库）
 """
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -558,11 +559,14 @@ def run_core(suite, trajectory_path, mode_filter=None):
                      "output_tokens": int(u.get("output_tokens", 0) or 0)}
         latency_s = meta_end.get("latency_s")
 
+    suite_signature = json.dumps(suite["cases"], sort_keys=True, ensure_ascii=False)
     report = {
         "tool": "mobile-score/run_evals.py",
         "command": "run",
         "suite": {"path": suite.get("_path", ""), "name": suite.get("name"),
-                  "version": suite.get("version")},
+                  "version": suite.get("version"),
+                  "cases_sha256": hashlib.sha256(suite_signature.encode("utf-8")).hexdigest()},
+        "mode": mode_filter,
         "trajectory": os.path.abspath(trajectory_path),
         "meta": {"platform": ctx.platform, "variant": ctx.variant,
                  "harness": ctx.harness, "task": ctx.task},
@@ -588,6 +592,9 @@ def run_core(suite, trajectory_path, mode_filter=None):
         "usage": usage,
         "latency_s": latency_s,
     }
+    for field in ("model", "revision"):
+        if field in meta:
+            report["meta"][field] = meta[field]
     return report
 
 
@@ -706,9 +713,46 @@ def _fmt(value, unit=""):
     return "%s%s" % (value, unit)
 
 
+def validate_revision_pair(base, kit):
+    """Require comparable, completed traces before judging a revision change."""
+    metadata = []
+    signatures = []
+    for label, report in (("baseline", base), ("kit", kit)):
+        meta, audit, suite = (report.get(field) for field in ("meta", "audit", "suite"))
+        if not all(isinstance(section, dict) for section in (meta, audit, suite)):
+            raise UsageError("%s 缺少有效的轨迹、审计或套件元信息" % label)
+        if meta.get("variant") != label:
+            raise UsageError("%s 侧的 meta.variant 必须为 %s" % (label, label))
+        for field in ("task", "platform", "harness", "model", "revision"):
+            value = meta.get(field)
+            if not isinstance(value, str) or not value.strip():
+                raise UsageError("%s 缺少 meta.%s" % (label, field))
+        if audit.get("completed") is not True or report.get("warnings"):
+            raise UsageError("%s 轨迹不完整或存在解析警告，请补齐后重测" % label)
+        score = report.get("summary")
+        if not isinstance(score, dict) or type(score.get("curved_score")) is not int:
+            raise UsageError("%s 没有适用的评分结果" % label)
+        if not suite.get("cases_sha256") or "mode" not in report:
+            raise UsageError("%s 缺少套件指纹或评估模式，请用当前评分器重跑 run" % label)
+        metadata.append(meta)
+        signatures.append((suite.get("name"), suite.get("version"), suite["cases_sha256"], report["mode"]))
+
+    if kit["audit"].get("skill_activated") is not True or kit["audit"].get("dormant_run"):
+        raise UsageError("候选轨迹缺少技能激活证据，请重测")
+    for field in ("task", "platform", "harness", "model"):
+        if metadata[0][field] != metadata[1][field]:
+            raise UsageError("两侧 meta.%s 不一致，请统一条件后重测" % field)
+    if signatures[0] != signatures[1]:
+        raise UsageError("两侧评分套件或评估模式不一致，请按同一套件与模式重新评分")
+    if metadata[0]["revision"] == metadata[1]["revision"]:
+        raise UsageError("基线与候选需要不同的版本标识")
+    return {"baseline": metadata[0]["revision"], "candidate": metadata[1]["revision"]}
+
+
 def cmd_compare(args):
     base = load_report(args.baseline)
     kit = load_report(args.kit)
+    revisions = validate_revision_pair(base, kit) if args.revision else None
     acc_b = base["summary"].get("curved_score")
     acc_k = kit["summary"].get("curved_score")
     tok_b, tok_k = _tokens(base), _tokens(kit)
@@ -723,6 +767,14 @@ def cmd_compare(args):
     print("%-10s  %-10s %-10s %s" % ("accuracy", _fmt(acc_b), _fmt(acc_k), _fmt(d_acc)))
     print("%-10s  %-10s %-10s %s" % ("tokens", _fmt(tok_b), _fmt(tok_k), _fmt(d_tok)))
     print("%-10s  %-10s %-10s %s" % ("latency_s", _fmt(lat_b), _fmt(lat_k), _fmt(d_lat)))
+    if revisions:
+        accuracy_result = "unchanged"
+        if d_acc > 0:
+            accuracy_result = "improved"
+        elif d_acc < 0:
+            accuracy_result = "declined"
+        print("版本对比 %s → %s，执行得分变化：%s" %
+              (revisions["baseline"], revisions["candidate"], accuracy_result))
     print("--> 诊断 %d/5：%s —— %s" % (no, DIAGNOSES[no], detail))
     print("--> 处置：%s" % DIAG_ADVICE[no])
     print("休眠标志:")
@@ -748,6 +800,9 @@ def cmd_compare(args):
                               "dormant_run": rep["audit"].get("dormant_run")}
                       for label, rep in (("baseline", base), ("kit", kit))},
         }
+        if revisions:
+            out["revisions"] = revisions
+            out["accuracy_result"] = accuracy_result
         with open(args.json_out, "w", encoding="utf-8") as f:
             json.dump(out, f, ensure_ascii=False, indent=2)
         print("== 对比报告已写入 %s" % args.json_out)
@@ -803,6 +858,7 @@ def main(argv=None):
     p_cmp = sub.add_parser("compare", help="baseline vs kit 报告三维差值 → 五类诊断")
     p_cmp.add_argument("baseline", help="基线侧 run --json 报告")
     p_cmp.add_argument("kit", help="套件侧 run --json 报告")
+    p_cmp.add_argument("--revision", action="store_true", help="版本变更评估，校验对照条件和轨迹完整性")
     p_cmp.add_argument("--json", dest="json_out", default=None, help="把对比报告写入该文件")
 
     p_st = sub.add_parser("selftest", help="failed-first 自测（bad 恰好失败 / good 全过）")

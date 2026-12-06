@@ -1,5 +1,7 @@
 # 路由速查：用户说 X → 调用 Y
 
+以下通用条目适用于没有指定角色的任务。角色任务从第 17 项开始。
+
 | # | 用户说 / 场景 | 调用 |
 |---|---------------|------|
 | 1 | "开始这个移动项目 / 接手这个任务" | 本技能接收 → 第一步转 `mobile-context`（建/读 AGENTS.md） |
@@ -18,3 +20,8 @@
 | 14 | "项目跑不起来 / 环境有问题" | `mobile-platforms` 对应平台第②③④节排查（SDK 路径、依赖锁、模拟器前提） |
 | 15 | "上次做到哪了" | `mobile-context`：读 AGENTS.md + `.agent/memory/PLAN.md` 的"进行中"项 |
 | 16 | "这个决定当时为什么这么定" | `mobile-context`：读 `.agent/memory/DECISIONS.md` |
+| 17 | "开工 / 接手任务"（受管理或显式角色模式） | 先 `gam_role.py --project <项目目录> --phase learn` 判模式；角色模式按返回动作目录执行（详见 `references/roles.md`） |
+| 18 | "我是 frontend/backend，改完了要交" | 角色模式 `--phase implement`：跑各自自检（guard / 服务端自检）→ `submit-evidence` 按 `references/roles.md` §六交接 |
+| 19 | "独立审查/研发验收/测试质量结论该谁做" | 角色模式按矩阵路由：development-lead（development-review）、qa-engineer（qa-execution）、qa-manager（qa-acceptance）；越权动作 CLI 退出 2 |
+| 20 | "外部审查角色接手评审（不递归建子 Agent）" | `mobile-review` 外部独立角色审查入口（见其 SKILL.md）+ 角色模式 `--role development-lead --phase development-review` |
+| 21 | 技能、项目指引或关卡变更（角色模式） | 开发经理校验 `score/request-score` 并指派，测试经理执行 `score/run-skill-eval` 并回报对比证据 |

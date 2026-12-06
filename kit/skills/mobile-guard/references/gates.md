@@ -84,15 +84,68 @@
 - 失败怎么修（lint）：按 linter 输出逐条修代码；不通过降级规则或加忽略注释来"变绿"
   （那属于改关卡行为，走人类评审）。
 
+## 显式交接报告（--report/--task-id/--commit）
+
+供角色 / 跨运行时交接用的独立、机器可读报告；与默认报告互不影响。
+
+```bash
+gate run --project <DIR> --level push \
+         --report <PATH> --task-id <ID> --commit <完整 HEAD SHA> [--json]
+```
+
+规则：
+
+- **三项必须齐全**。只给其中一两项 → 退出 2，不生成任何报告（也不写默认
+  `last-run.json`）。
+- **绑定 Git 根工作区**：`--commit` 必须等于 `--project` 所在 Git 根工作区
+  （子目录 / worktree 自动归一）当前检出的**完整** SHA（40/64 位十六进制，
+  短 SHA 拒绝）。关卡执行**前后**都复核 HEAD 一致与跟踪文件无未提交改动
+  （含暂存区；普通未跟踪文件不计，仍由平台 Guard 检查）；中途 HEAD 变化或
+  关卡弄脏跟踪文件 → 退出 2，拒绝发布。
+- **路径契约**：相对 `--report` 路径以**当前命令工作目录**为准（不是
+  `--project`）。目标已存在（含悬空符号链接）、并发冲突、指向 `.git/` 内、
+  Git 已跟踪文件、或默认报告 `last-run.json` → 退出 2。
+- **原子发布**：先写同目录临时文件（`.gam-report-*.tmp`）再硬链接到目标，
+  排他且不会让半截报告在最终路径可见；发布失败宁可不产报告。
+- **失败也有报告**：关卡真实 FAIL（退出 1）时报告照常发布并如实记录结果，
+  便于交接失败证据；只有用法 / 绑定校验失败（退出 2）才不发布。
+- **与默认报告隔离**：显式运行不写、不覆盖 `<项目>/.agent/gate/last-run.json`，
+  也不更新失败计数；不带这三项的运行行为与旧版完全一致。
+- **不含凭据**：报告只记录关卡结果与 Git/任务身份，不记录环境变量或凭据。
+
+报告 JSON（version 2）在默认字段之上增加：
+
+```json
+{
+  "version": 2,
+  "kind": "mobile-guard-handover",
+  "task_id": "<--task-id 原样>",
+  "commit": "<绑定的完整 HEAD SHA>",
+  "git_root": "<--project 的 Git 根工作区>",
+  "workspace_verification": {
+    "commit_matches_head": true,
+    "tracked_clean_before": true,
+    "tracked_clean_after": true
+  }
+}
+```
+
+后续运行（Review / QA 等）核对证据时，应校验报告中的 `commit` 与自己检出的
+完整 HEAD 一致，再采信关卡结果。
+
 ## CLI 速查
 
 ```bash
 gate detect --project <DIR> --json      # 平台/signals/toolchain，退出码恒 0
 gate list   --project <DIR>             # 关卡 | 档位 | 说明
 gate run    --project <DIR> --level fast|commit|push|full [--only N1,N2] [--json]
+gate run    --project <DIR> --report <PATH> --task-id <ID> --commit <FULL_SHA> [--level ...]
+                                        # 显式交接报告，见上一节
 gate protect check --path <PATH>        # 受保护集合内 → exit 1
 gate protect init                       # 重建 .gam-protected.sha256（仅人类在评审后执行）
 ```
 
 受保护集合 = 本技能目录下 `gate.config.json`、`rules/**`、`scripts/**`、
 `.gam-protected.sha256`，以及任一路径段为 `kit/hooks` 的文件。
+
+交接报告要求项目的 `.gam/gate.override.json` 已纳入被验证的提交，并省略关卡命令、原因和原始输出。通用 Guard 可用于本地诊断。
